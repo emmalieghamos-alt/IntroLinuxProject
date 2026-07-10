@@ -3,9 +3,13 @@
 # ==============================================================================
 # Script Name: install_nextcloud.sh
 # Purpose: Deploy NextCloud + MariaDB for Apex Legal Partners (Project Demo)
-# Author: Emma
-# We can use this as an example file of a bash script.
+# Authors: Emma, Brandon, Wade
+# Environment: Ubuntu Linux Virtual Machine
 # ==============================================================================
+
+# ===== ADDED =====
+# Stop the script if a command fails.
+set -e
 
 # Ensure the script is running as root
 if [ "$EUID" -ne 0 ]; then
@@ -21,6 +25,13 @@ echo "=================================================="
 echo "🔄 Updating system repositories..."
 apt-get update -y && apt-get upgrade -y
 
+# ===== ADDED =====
+# Install curl if it is not already installed.
+if ! command -v curl &> /dev/null; then
+    echo "🔧 Installing curl..."
+    apt-get install -y curl
+fi
+
 # 2. Install Docker if it's not already installed
 if ! command -v docker &> /dev/null; then
     echo "🐳 Docker not found. Installing Docker..."
@@ -30,9 +41,35 @@ else
     echo "✅ Docker is already installed."
 fi
 
-# 3. Create a dedicated network for our NextCloud containers
+# ===== ADDED =====
+# Verify that Docker is running.
+if ! systemctl is-active --quiet docker; then
+    echo "❌ Error: Docker is not running."
+    exit 1
+fi
+
+# 3. Create a dedicated network for our Nextcloud containers
 echo "🌐 Creating internal Docker network..."
-docker network create nextcloud_network 2>/dev/null || true
+
+# ===== CHANGED =====
+# Check whether the network exists before creating it.
+if ! docker network inspect nextcloud_network &> /dev/null; then
+    docker network create nextcloud_network
+else
+    echo "✅ Docker network already exists."
+fi
+
+# ===== ADDED =====
+# Remove previous demo containers so the script can be run again.
+if docker container inspect nextcloud-app &> /dev/null; then
+    echo "🧹 Removing old Nextcloud container..."
+    docker rm -f nextcloud-app
+fi
+
+if docker container inspect nextcloud-db &> /dev/null; then
+    echo "🧹 Removing old MariaDB container..."
+    docker rm -f nextcloud-db
+fi
 
 # 4. Deploy MariaDB Database Container
 echo "🗄️ Launching MariaDB Database Container..."
@@ -45,10 +82,17 @@ docker run -d \
   -e MYSQL_DATABASE=nextcloud \
   -e MYSQL_USER=nextcloud \
   --restart unless-stopped \
-  mariadb:10.6 --transaction-isolation=READ-COMMITTED --binlog-format=ROW
+  mariadb:10.6 \
+  --transaction-isolation=READ-COMMITTED \
+  --binlog-format=ROW
 
-# 5. Deploy NextCloud Container (mapped to host port 8080)
-echo "☁️ Launching NextCloud Web Application Container..."
+# ===== ADDED =====
+# Give MariaDB time to complete its initial startup.
+echo "⏳ Waiting for the database to initialize..."
+sleep 15
+
+# 5. Deploy Nextcloud Container mapped to host port 8080
+echo "☁️ Launching Nextcloud Web Application Container..."
 docker run -d \
   --name nextcloud-app \
   --network nextcloud_network \
@@ -61,7 +105,17 @@ docker run -d \
   --restart unless-stopped \
   nextcloud:latest
 
+# ===== ADDED =====
+# Verify and display the running containers.
+echo
+echo "📋 Checking container status..."
+docker ps \
+  --filter "name=nextcloud-db" \
+  --filter "name=nextcloud-app" \
+  --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+
 echo "=================================================="
-echo "🎉 SUCCESS: NextCloud has been deployed!"
-echo "👉 Open your browser and go to: http://localhost:8080"
+echo "🎉 SUCCESS: Nextcloud has been deployed!"
+echo "👉 Open a browser inside the Linux VM and go to:"
+echo "   http://localhost:8080"
 echo "=================================================="
