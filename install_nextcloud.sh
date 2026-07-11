@@ -13,6 +13,15 @@ if [ "$EUID" -ne 0 ]; then
   exit 1
 fi
 
+# Check for an internet connection
+echo "🌐 Checking internet connection..."
+
+if ! ping -c 1 google.com &>/dev/null; then
+    echo "❌ No internet connection detected."
+    echo "Please connect to the internet and try again."
+    exit 1
+fi
+
 echo "=================================================="
 echo "🚀 Starting NextCloud Deployment for Apex Legal..."
 echo "=================================================="
